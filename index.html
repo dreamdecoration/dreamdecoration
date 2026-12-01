@@ -47,6 +47,19 @@
   .rev .stars { color:var(--gold); letter-spacing:2px; }
   .rev .when { color:#7a5a6e; font-size:13px; margin-top:2px; }
   .rev p { margin:8px 0 0; line-height:1.45; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .acts { display:flex; gap:8px; margin-top:8px; }
+  .acts button { margin:0; }
+  .edit { width:auto; padding:6px 12px; font-size:14px; background:#b8892e; }
+  .edit:hover { background:#9c7426; }
+  .gray { width:auto; padding:6px 12px; font-size:14px; background:#7a5a6e; }
+  .gray:hover { background:#5f4556; }
+  .rev label { margin:8px 0 4px; font-size:14px; }
+  .del { margin:0; width:auto; padding:6px 12px; font-size:14px; background:#b3261e; }
+  .del:hover { background:#8f1d17; }
+  .owner { text-align:center; margin:18px 0 0; font-size:13px; }
+  .owner a { color:#7a5a6e; }
+  #of { display:none; margin-top:10px; }
+  #of button { margin-top:12px; }
   .empty { text-align:center; color:#7a5a6e; margin:0; }
   .err { color:#b3261e; font-size:14px; margin-top:12px; min-height:18px; }
 </style>
@@ -112,6 +125,16 @@
     <div class="err" id="rerr" role="alert"></div>
     <button type="submit" id="rbtn">Submit review</button>
   </form>
+
+  <p class="owner"><a href="#" id="olink">Owner login</a></p>
+  <form id="of" novalidate>
+    <label for="oemail">Owner email</label>
+    <input id="oemail" type="email" autocomplete="username">
+    <label for="opass">Password</label>
+    <input id="opass" type="password" autocomplete="current-password">
+    <div class="err" id="oerr" role="alert"></div>
+    <button type="submit" id="obtn">Log in</button>
+  </form>
 </section>
 </div>
 
@@ -165,6 +188,9 @@
   // "https://dream-decor-default-rtdb.firebaseio.com"
   // Leave it empty and reviews are kept only in the visitor's own browser.
   var DB_URL = "";
+  // Firebase "Web API Key" (Project settings > General). Needed for owner delete.
+  var API_KEY = "";
+  var ownerToken = null;
 
   var KEY = "dd_reviews";
   function localLoad() {
@@ -176,7 +202,7 @@
   function loadReviews() {
     if (!DB_URL) return Promise.resolve(localLoad());
     return fetch(DB_URL + "/reviews.json").then(function (r) { return r.json(); }).then(function (o) {
-      var rows = o ? Object.keys(o).map(function (k) { return o[k]; }) : [];
+      var rows = o ? Object.keys(o).map(function (k) { var r = o[k]; r._id = k; return r; }) : [];
       rows.sort(function (x, y) { return (x.ts || 0) - (y.ts || 0); });
       return rows;
     });
@@ -185,6 +211,40 @@
     if (!DB_URL) { var all = localLoad(); all.push(r); return Promise.resolve(localSave(all)); }
     return fetch(DB_URL + "/reviews.json", { method: "POST", body: JSON.stringify(r) })
       .then(function (res) { return res.ok; });
+  }
+  function startEdit(box, r, stars) {
+    box.innerHTML = "";
+    var l1 = document.createElement("label"); l1.textContent = "Name";
+    var n = document.createElement("input"); n.type = "text"; n.maxLength = 60; n.value = r.name || "";
+    var l2 = document.createElement("label"); l2.textContent = "Rating";
+    var sl = document.createElement("select");
+    for (var k = 5; k >= 1; k--) {
+      var o = document.createElement("option");
+      o.value = k; o.textContent = k + " star" + (k > 1 ? "s" : "");
+      if (k === stars) o.selected = true;
+      sl.appendChild(o);
+    }
+    var l3 = document.createElement("label"); l3.textContent = "Review";
+    var tx = document.createElement("textarea"); tx.maxLength = 500; tx.value = r.text || "";
+    var er = document.createElement("div"); er.className = "err";
+    var acts = document.createElement("div"); acts.className = "acts";
+    var sv = document.createElement("button"); sv.type = "button"; sv.className = "edit"; sv.textContent = "Save";
+    var cn = document.createElement("button"); cn.type = "button"; cn.className = "gray"; cn.textContent = "Cancel";
+    cn.addEventListener("click", function () { renderReviews(); });
+    sv.addEventListener("click", function () {
+      var nm = n.value.trim(), tt = tx.value.trim();
+      if (!nm || !tt) { er.textContent = "Name and review cannot be empty."; return; }
+      sv.disabled = true;
+      fetch(DB_URL + "/reviews/" + encodeURIComponent(r._id) + ".json?auth=" + encodeURIComponent(ownerToken), {
+        method: "PATCH",
+        body: JSON.stringify({ name: nm, text: tt, stars: parseInt(sl.value, 10) })
+      }).then(function (res) {
+        if (!res.ok) { ownerToken = null; alert("Edit not allowed. Please log in again."); }
+        return renderReviews();
+      }).catch(function () { er.textContent = "Could not save. Try again."; sv.disabled = false; });
+    });
+    acts.appendChild(sv); acts.appendChild(cn);
+    [l1, n, l2, sl, l3, tx, er, acts].forEach(function (el) { box.appendChild(el); });
   }
   function renderReviews() {
     var list = document.getElementById("list");
@@ -208,6 +268,25 @@
         var w = document.createElement("div"); w.className = "when"; w.textContent = r.date || "";
         var t = document.createElement("p"); t.textContent = r.text || "";
         d.appendChild(top); d.appendChild(w); d.appendChild(t);
+        if (ownerToken && r._id) {
+          var acts = document.createElement("div"); acts.className = "acts";
+          var eb = document.createElement("button");
+          eb.type = "button"; eb.className = "edit"; eb.textContent = "Edit";
+          eb.addEventListener("click", function () { startEdit(d, r, stars); });
+          var x = document.createElement("button");
+          x.type = "button"; x.className = "del"; x.textContent = "Delete";
+          x.addEventListener("click", function () {
+            if (!confirm("Delete this review?")) return;
+            fetch(DB_URL + "/reviews/" + encodeURIComponent(r._id) + ".json?auth=" + encodeURIComponent(ownerToken),
+                  { method: "DELETE" })
+              .then(function (res) {
+                if (!res.ok) { ownerToken = null; alert("Delete not allowed. Please log in again."); }
+                return renderReviews();
+              });
+          });
+          acts.appendChild(eb); acts.appendChild(x);
+          d.appendChild(acts);
+        }
         list.appendChild(d);
       });
     }).catch(function () {
@@ -236,6 +315,36 @@
       .catch(function () { rerr.textContent = "Could not save your review. Please try again."; })
       .then(function () { btn.disabled = false; });
   });
+  // ---- Owner login (shows Delete buttons) ----
+  var olink = document.getElementById("olink");
+  var of = document.getElementById("of");
+  if (!DB_URL || !API_KEY) { olink.parentNode.style.display = "none"; }
+  olink.addEventListener("click", function (e) {
+    e.preventDefault();
+    if (ownerToken) { ownerToken = null; olink.textContent = "Owner login"; renderReviews(); return; }
+    of.style.display = of.style.display === "block" ? "none" : "block";
+  });
+  of.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var oerr = document.getElementById("oerr");
+    var email = document.getElementById("oemail").value.trim();
+    var pass = document.getElementById("opass").value;
+    if (!email || !pass) { oerr.textContent = "Enter email and password."; return; }
+    fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + encodeURIComponent(API_KEY), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: email, password: pass, returnSecureToken: true })
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      if (!j.idToken) throw new Error("login failed");
+      ownerToken = j.idToken;
+      oerr.textContent = "";
+      document.getElementById("opass").value = "";
+      of.style.display = "none";
+      olink.textContent = "Owner logout";
+      return renderReviews();
+    }).catch(function () { oerr.textContent = "Wrong email or password."; });
+  });
+
   renderReviews();
 </script>
 </body>
