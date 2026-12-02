@@ -63,22 +63,11 @@
   var UPI_ID = "cas08tro@okhdfcbank";
   var PAYEE = "ars castro";
 
-  function query() {
-    var a = document.getElementById("amt").value;
-    var q = "pa=" + encodeURIComponent(UPI_ID) + "&pn=" + encodeURIComponent(PAYEE) +
-            "&cu=INR&tn=" + encodeURIComponent("Dream Decoration advance");
-    if (a && Number(a) > 0) q += "&am=" + encodeURIComponent(Number(a).toFixed(2));
-    return q;
-  }
-  function setLinks() {
-    var q = query();
-    document.getElementById("any").href = "upi://pay?" + q;
-    document.getElementById("gpay").href = "tez://upi/pay?" + q;
-    document.getElementById("phonepe").href = "phonepe://pay?" + q;
-    document.getElementById("paytm").href = "paytmmp://pay?" + q;
-  }
-  document.getElementById("amt").addEventListener("input", setLinks);
-  setLinks();
+  var q = "pa=" + encodeURIComponent(UPI_ID) + "&pn=" + encodeURIComponent(PAYEE) + "&cu=INR";
+  document.getElementById("any").href = "upi://pay?" + q;
+  document.getElementById("gpay").href = "tez://upi/pay?" + q;
+  document.getElementById("phonepe").href = "phonepe://pay?" + q;
+  document.getElementById("paytm").href = "paytmmp://pay?" + q;
 
   document.getElementById("copy").onclick = function () {
     var ok = document.getElementById("ok");
