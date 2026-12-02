@@ -15,6 +15,10 @@
   .top { display:flex; justify-content:space-between; align-items:center; font-size:15px; }
   h1 { text-align:center; margin:14px 0 4px; font-size:30px; }
   p.sub { text-align:center; margin:0 0 18px; color:#7a5a6e; font-size:15px; }
+  .tabs { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-bottom:16px; }
+  .tab { padding:11px 4px; font:inherit; font-weight:bold; font-size:16px; color:var(--ink); background:#fff;
+         border:1px solid var(--line); border-radius:10px; cursor:pointer; }
+  .tab.on { background:var(--ink); color:#fff; border-color:var(--ink); }
   .grid { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; }
   @media (min-width:640px){ .grid { grid-template-columns:repeat(3,1fr); } }
   .item { position:relative; aspect-ratio:1/1; border-radius:10px; overflow:hidden;
@@ -45,10 +49,13 @@
 <div class="wrap">
   <div class="top"><a href="index.html">&larr; Enquiry form</a></div>
   <h1>Our Decor</h1>
-  <p class="sub">A look at our work. Tap a photo to enlarge.</p>
+  <p class="sub">Choose a package, or see all decorations. Tap a photo to enlarge.</p>
+
+  <div class="tabs" id="tabs"></div>
 
   <div class="bar" id="bar">
     <input type="file" id="file" accept="image/*" multiple hidden>
+    <div id="target" style="margin-bottom:8px;font-size:14px;color:#7a5a6e"></div>
     <button class="btn" id="add">Add photos</button>
     <div id="status"></div>
   </div>
@@ -64,6 +71,9 @@
   // Set these only if the page cannot work them out itself.
   var OWNER = "", REPO = "";
   var WHATSAPP_NUMBER = "918825715742";
+  var PKGS = ["12k", "16k", "19k"];
+  var TABS = ["All"].concat(PKGS);
+  var cur = (location.hash.slice(1) && TABS.indexOf(location.hash.slice(1)) > -1) ? location.hash.slice(1) : "All";
 
   (function detect() {
     var host = location.hostname;
@@ -97,18 +107,25 @@
       empty.textContent = "Photos will show here once this page is on GitHub Pages.";
       return;
     }
-    api("images?t=" + Date.now()).then(function (r) {
-      if (r.status === 404) return [];
-      if (!r.ok) throw new Error("load");
-      return r.json();
-    }).then(function (list) {
+    var folders = (cur === "All") ? PKGS : [cur];
+    Promise.all(folders.map(function (p) {
+      return api("images/" + p + "?t=" + Date.now()).then(function (r) {
+        if (r.status === 404) return [];
+        if (!r.ok) throw new Error("load");
+        return r.json();
+      }).then(function (list) {
+        list.forEach(function (f) { f._pkg = p; });
+        return list;
+      });
+    })).then(function (lists) {
+      var list = [].concat.apply([], lists);
       var pics = list.filter(function (f) {
         return f.type === "file" && /\.(jpe?g|png|webp|gif)$/i.test(f.name);
       }).sort(function (a, b) { return a.name < b.name ? 1 : -1; });
       grid.innerHTML = "";
       pics.forEach(function (f) { grid.appendChild(card(f)); });
       empty.style.display = pics.length ? "none" : "block";
-      empty.textContent = "No photos yet.";
+      empty.textContent = (cur === "All" ? "No photos yet." : "No photos in the " + cur + " package yet.");
     }).catch(function () {
       empty.style.display = "block";
       empty.textContent = "Could not load photos. Please refresh in a minute.";
@@ -124,7 +141,7 @@
     img.loading = "lazy";
     img.onclick = function () {
       lb.querySelector("img").src = f.download_url;
-      var msg = "Hello Dream Decoration & Photography,\n\nI like this decor:\n" + f.download_url +
+      var msg = "Hello Dream Decoration & Photography,\n\nI like this decor (" + (f._pkg || cur) + " package):\n" + f.download_url +
                 "\n\nPlease share details and price.";
       document.getElementById("lbwa").href = "https://wa.me/" + WHATSAPP_NUMBER + "?text=" + encodeURIComponent(msg);
       lb.classList.add("on");
@@ -147,7 +164,7 @@
   function remove(f) {
     if (!confirm("Remove this photo?")) return;
     say("Removing...");
-    api("images/" + encodeURIComponent(f.name), {
+    api("images/" + (f._pkg || cur) + "/" + encodeURIComponent(f.name), {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ message: "Remove photo", sha: f.sha })
@@ -186,10 +203,10 @@
         return;
       }
       var f = list.shift();
-      say("Uploading " + (done + failed + 1) + "...");
+      say("Uploading " + (done + failed + 1) + " to " + cur + "...");
       shrink(f).then(function (b64) {
         var name = Date.now() + "-" + Math.floor(Math.random() * 1000) + ".jpg";
-        return api("images/" + name, {
+        return api("images/" + cur + "/" + name, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ message: "Add photo", content: b64 })
@@ -227,6 +244,28 @@
     load();
   };
 
+  var tabsEl = document.getElementById("tabs");
+  function drawTabs() {
+    tabsEl.innerHTML = "";
+    TABS.forEach(function (p) {
+      var b = document.createElement("button");
+      b.className = "tab" + (p === cur ? " on" : "");
+      b.textContent = p;
+      b.onclick = function () {
+        cur = p;
+        try { history.replaceState(null, "", "#" + p); } catch (e) {}
+        grid.innerHTML = "";
+        empty.style.display = "block";
+        empty.textContent = "Loading photos...";
+        drawTabs(); load();
+      };
+      tabsEl.appendChild(b);
+    });
+    document.getElementById("target").textContent = (cur === "All") ? "Select a package tab to add photos" : "Adding to: " + cur + " package";
+    document.getElementById("add").style.display = (cur === "All") ? "none" : "";
+  }
+
+  drawTabs();
   refreshAdmin();
   load();
 </script>
